@@ -199,7 +199,7 @@ input:focus,select:focus,textarea:focus{border-color:#111111!important;outline:n
   </div>
   <div class="settings-bar">
     <span class="settings-label">Preis pro AW:</span>
-    <input class="settings-input" id="stdSatz" type="number" step="0.01" value="7.5" oninput="try{localStorage.setItem('kv_aw_preis',this.value)}catch(e){}">
+    <input class="settings-input" id="stdSatz" type="number" step="0.01" value="8.33" oninput="try{localStorage.setItem('kv_aw_preis',this.value)}catch(e){}">
     <span class="settings-unit">€ / AW</span>
   </div>
 
@@ -504,7 +504,7 @@ let editingId=null,entryDesc='',entryNoPhoto=false,currentKvNr=null;
 function nextId(){return _idCounter++;}
 
 const AW_PRO_STUNDE=12; // 1 AW = 5 Minuten
-function getRate(){return parseFloat(String(document.getElementById('stdSatz').value).replace(',','.'))||7.5;}
+function getRate(){return parseFloat(String(document.getElementById('stdSatz').value).replace(',','.'))||8.33;}
 function awOf(d){return d.aw!=null?d.aw:Math.round((d.hours||0)*AW_PRO_STUNDE*10)/10;}
 function r2(n){return Math.round((n||0)*100)/100;}
 function dz(n){return String(n||0).replace('.',',');}
