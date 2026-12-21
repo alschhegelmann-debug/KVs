@@ -105,6 +105,9 @@ html,body{font-family:'DM Sans',sans-serif;background:var(--bg-primary);color:va
 .damage-info-detail{font-size:11px;color:var(--text-muted);margin-top:2px;font-family:'JetBrains Mono',monospace}
 .damage-cost{font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:700;color:var(--accent);white-space:nowrap;text-align:right}
 .damage-cost-sub{font-size:10px;color:var(--text-muted);font-weight:400}
+.damage-edit{background:none;border:none;cursor:pointer;font-size:16px;padding:0 4px;opacity:.85}
+.damage-edit:hover{opacity:1}
+.edit-banner{background:#FF6A3D22;border:1px solid #FF6A3D;color:inherit;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px;font-weight:600}
 .damage-remove{background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:18px;padding:0 4px}
 .damage-remove:hover{color:var(--danger)}
 
@@ -256,6 +259,7 @@ input:focus,select:focus,textarea:focus{border-color:#111111!important;outline:n
       <div class="section-title">Erfasste Positionen</div>
       <div class="damage-list" id="damageList"></div>
     </div>
+    <button class="btn btn-ghost" style="width:100%;margin-top:12px" onclick="addPositionNoPhoto()">➕ Position ohne Foto hinzufügen</button>
     <div id="emptyState" class="empty-state"><div class="empty-state-icon">📸</div>Lade Fotos hoch und markiere Schäden direkt im Bild</div>
   </div>
 
@@ -495,6 +499,7 @@ let photos=[],selectedPhotoId=null,damages=[],pendingMarker=null;
 let activeTab='annahme',kvGenerated=false;
 let selCat='',selSub='',entryHours=0,entryParts=0;
 let _idCounter=1;
+let editingId=null,entryDesc='',entryNoPhoto=false,currentKvNr=null;
 function nextId(){return _idCounter++;}
 
 function getRate(){return parseFloat(document.getElementById('stdSatz').value)||90;}
@@ -568,7 +573,7 @@ function handleCanvasClick(e){
   if(!selectedPhotoId)return;
   const r=document.getElementById('canvasWrap').getBoundingClientRect();
   pendingMarker={x:((e.clientX-r.left)/r.width)*100,y:((e.clientY-r.top)/r.height)*100};
-  selCat='';selSub='';entryHours=0;entryParts=0;
+  selCat='';selSub='';entryHours=0;entryParts=0;editingId=null;entryDesc='';entryNoPhoto=false;
   renderDamageEntry();renderCanvas();
 }
 
@@ -580,6 +585,7 @@ function renderDamageEntry(){
   let totalCost=arbeitCost+entryParts;
 
   let html=`<div class="damage-entry">`;
+  if(editingId) html+=`<div class="edit-banner">✏️ Position bearbeiten – Stunden, Teile-Preis oder Text ändern und speichern</div>`;
   html+=`<div class="section-title">Kategorie</div><div class="chip-row">`;
   CATEGORIES.forEach(function(c){
     const a=selCat===c.id;
@@ -602,14 +608,14 @@ function renderDamageEntry(){
       <div class="price-split-title">Kalkulation</div>
       <div class="price-row">
         <div class="price-label">Arbeit</div>
-        <input type="number" step="0.5" class="price-hours" id="entHours" value="${entryHours}" onchange="entryHours=parseFloat(this.value)||0;updateEntryTotal()">
+        <input type="number" step="0.5" class="price-hours" id="entHours" value="${entryHours}" oninput="entryHours=parseFloat(String(this.value).replace(',','.'))||0;updateEntryTotal()">
         <span class="price-x">Std ×</span>
         <span class="price-currency">${rate} €/h</span>
         <span class="price-calc" id="entArbeit">= ${arbeitCost} €</span>
       </div>
       <div class="price-row">
         <div class="price-label">Teile</div>
-        <input type="number" class="price-input" id="entParts" value="${entryParts}" onchange="entryParts=parseInt(this.value)||0;updateEntryTotal()">
+        <input type="number" class="price-input" id="entParts" value="${entryParts}" oninput="entryParts=parseFloat(String(this.value).replace(',','.'))||0;updateEntryTotal()">
         <span class="price-currency">€</span>
       </div>
       <div class="price-total-row">
@@ -619,9 +625,9 @@ function renderDamageEntry(){
     </div>`;
   }
 
-  html+=`<div class="field" style="margin-top:10px"><label>Beschreibung (optional)</label><input id="dmg-desc" placeholder="z.B. linke Seite, starker Verschleiß"></div>`;
+  html+=`<div class="field" style="margin-top:10px"><label>Beschreibung (optional)</label><input id="dmg-desc" placeholder="z.B. linke Seite, starker Verschleiß" value="${String(entryDesc).replace(/"/g,'&quot;')}" oninput="entryDesc=this.value"></div>`;
   html+=`<div class="damage-entry-actions">
-    <button class="btn btn-primary" onclick="saveDamage()" ${!selSub?'disabled':''}>Position speichern</button>
+    <button class="btn btn-primary" onclick="saveDamage()" ${!selSub?'disabled':''}>${editingId?'✓ Änderung speichern':'Position speichern'}</button>
     <button class="btn btn-ghost" onclick="cancelDamage()">Abbrechen</button>
   </div></div>`;
 
@@ -650,15 +656,40 @@ function saveDamage(){
   var sub=cat.subs.find(function(s){return s.id===selSub;});
   const rate=getRate();
   const arbeit=Math.round(entryHours*rate);
+  if(editingId){
+    var d=damages.find(function(x){return x.id===editingId;});
+    if(d){
+      d.catId=selCat;d.catLabel=cat.label;d.color=cat.color;d.subId=selSub;d.subLabel=sub.label;
+      d.hours=entryHours;d.arbeit=arbeit;d.parts=entryParts;d.cost=arbeit+entryParts;
+      d.desc=document.getElementById('dmg-desc').value;d.rate=rate;
+    }
+    cancelDamage();renderCanvas();renderPhotos();renderDamageList();updateSummary();updateTabDone();
+    return;
+  }
   damages.push({
-    id:nextId(),photoId:selectedPhotoId,x:pendingMarker?pendingMarker.x:50,y:pendingMarker?pendingMarker.y:50,
+    id:nextId(),photoId:entryNoPhoto?null:selectedPhotoId,x:pendingMarker?pendingMarker.x:50,y:pendingMarker?pendingMarker.y:50,
     catId:selCat,catLabel:cat.label,color:cat.color,subId:selSub,subLabel:sub.label,
     hours:entryHours,arbeit:arbeit,parts:entryParts,cost:arbeit+entryParts,
     desc:document.getElementById('dmg-desc').value,rate:rate
   });
   cancelDamage();renderCanvas();renderPhotos();renderDamageList();updateSummary();updateTabDone();
 }
-function cancelDamage(){document.getElementById('damageEntryArea').style.display='none';document.getElementById('damageEntryArea').innerHTML='';pendingMarker=null;renderCanvas();}
+function cancelDamage(){document.getElementById('damageEntryArea').style.display='none';document.getElementById('damageEntryArea').innerHTML='';pendingMarker=null;editingId=null;entryDesc='';entryNoPhoto=false;renderCanvas();}
+function editDamage(id){
+  id=typeof id==='string'?Number(id):id;
+  var d=damages.find(function(x){return x.id===id;});if(!d)return;
+  editingId=id;pendingMarker=null;entryNoPhoto=false;
+  selCat=d.catId;selSub=d.subId;entryHours=d.hours;entryParts=d.parts;entryDesc=d.desc||'';
+  if(d.photoId&&photos.some(function(p){return p.id===d.photoId;})){selectedPhotoId=d.photoId;renderPhotos();}
+  renderDamageEntry();
+  document.getElementById('damageEntryArea').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function addPositionNoPhoto(){
+  editingId=null;pendingMarker=null;entryNoPhoto=true;
+  selCat='';selSub='';entryHours=0;entryParts=0;entryDesc='';
+  renderDamageEntry();
+  document.getElementById('damageEntryArea').scrollIntoView({behavior:'smooth',block:'start'});
+}
 function removeDamage(id){id=typeof id==='string'?Number(id):id;damages=damages.filter(function(d){return d.id!==id;});renderCanvas();renderPhotos();renderDamageList();updateSummary();updateTabDone();}
 
 function renderDamageList(){
@@ -675,7 +706,8 @@ function renderDamageList(){
         <div class="damage-info-detail">${d.hours}h Arbeit · ${d.parts} € Teile</div>
       </div>
       <div class="damage-cost">${d.cost.toLocaleString('de-DE')} €<br><span class="damage-cost-sub">A: ${d.arbeit}€ / T: ${d.parts}€</span></div>
-      <button class="damage-remove" onclick="removeDamage('${d.id}')">×</button>`;
+      <button class="damage-edit" title="Bearbeiten" onclick="editDamage('${d.id}')">✏️</button>
+      <button class="damage-remove" title="Löschen" onclick="removeDamage('${d.id}')">×</button>`;
     list.appendChild(div);
   });
 }
@@ -710,7 +742,8 @@ function renderKV(){
   const total=totalArbeit+totalParts;
   const totalHours=damages.reduce(function(s,d){return s+d.hours;},0);
   const mwst=total*0.19,brutto=total*1.19;
-  const nr='KV-'+new Date().getFullYear()+'-'+(Math.floor(Math.random()*9000)+1000);
+  if(!currentKvNr) currentKvNr='KV-'+new Date().getFullYear()+'-'+(Math.floor(Math.random()*9000)+1000);
+  const nr=currentKvNr;
   const today=new Date().toLocaleDateString('de-DE');
   const v={
     kennzeichen:document.getElementById('v-kennzeichen').value,typ:document.getElementById('v-typ').value,
@@ -783,12 +816,12 @@ function renderKV(){
         </div>
       </div>
     </div>
-    <div class="kv-actions"><button class="btn btn-ghost" onclick="editKV()">← Bearbeiten</button><button class="btn btn-primary" onclick="updateSigPrint();window.print()">🖨 Drucken / PDF</button></div>`;
+    <div class="kv-actions"><button class="btn btn-ghost" onclick="editKV()">✏️ Bearbeiten</button><button class="btn btn-primary" onclick="updateSigPrint();window.print()">🖨 Drucken / PDF</button></div>`;
   document.getElementById('kvResult').style.display='block';
   setTimeout(initSignaturePad, 300);
   saveToHistory(nr, today, v, totalArbeit, totalParts, total, totalHours);
 }
-function editKV(){kvGenerated=false;document.getElementById('kvResult').style.display='none';document.getElementById('kvPreGenerate').style.display='block';updateKVTab();updateTabDone();}
+function editKV(){kvGenerated=false;document.getElementById('kvResult').style.display='none';document.getElementById('kvPreGenerate').style.display='block';updateKVTab();updateTabDone();switchTab('schaeden');}
 
 // ── Historie ──
 var _memHistory=[];
@@ -812,14 +845,16 @@ function setHistory(h){
 function saveToHistory(nr, date, v, arbeit, teile, total, hours){
   var h=getHistory();
   // Don't save duplicate KV numbers
-  for(var fi=0;fi<h.length;fi++){if(h[fi].nr===nr) return;}
+  var existing=-1;
+  for(var fi=0;fi<h.length;fi++){if(h[fi].nr===nr){existing=fi;break;}}
   var entry={
     nr:nr, date:date, savedAt:new Date().toISOString(),
     vehicle:{kennzeichen:v.kennzeichen,typ:v.typ,hersteller:v.hersteller,modell:v.modell,vin:v.vin,km:v.km},
     kunde:v.kunde, telefon:v.telefon, notizen:v.notizen,
     arbeit:arbeit, teile:teile, total:total, hours:hours,
-    positionen:damages.map(function(d){return{catLabel:d.catLabel,subLabel:d.subLabel,desc:d.desc,hours:d.hours,arbeit:d.arbeit,parts:d.parts,cost:d.cost};})
+    positionen:damages.map(function(d){return{catId:d.catId,subId:d.subId,color:d.color,catLabel:d.catLabel,subLabel:d.subLabel,desc:d.desc,hours:d.hours,arbeit:d.arbeit,parts:d.parts,cost:d.cost};})
   };
+  if(existing>=0){entry.createdDate=h[existing].createdDate||h[existing].date;h.splice(existing,1);}
   h.unshift(entry);
   if(h.length>50) h=h.slice(0,50);
   setHistory(h);
@@ -856,7 +891,8 @@ function viewHistoryItem(idx){
   document.getElementById('historyEmpty').style.display='none';
   var det=document.getElementById('historyDetail');
   det.style.display='block';
-  det.innerHTML='<button class="btn btn-ghost hist-detail-back" onclick="backToHistoryList()">← Zurück zur Liste</button>'
+  det.innerHTML='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn btn-ghost hist-detail-back" onclick="backToHistoryList()">← Zurück zur Liste</button>'
+    +'<button class="btn btn-primary" onclick="editHistoryItem('+idx+')">✏️ Diesen KV bearbeiten</button></div>'
     +'<div class="kv-doc">'
     +'<div class="kv-header"><div><div class="kv-title">KOSTENVORANSCHLAG</div><div class="kv-subtitle">Archiv</div></div><div class="kv-nr">'+e.nr+'<br>'+e.date+'</div></div>'
     +'<div class="kv-section"><div class="kv-section-title">Fahrzeug</div><div class="kv-info-grid">'
@@ -875,6 +911,31 @@ function viewHistoryItem(idx){
     +'<div class="kv-mwst"><span>zzgl. 19% MwSt: '+mwst.toLocaleString("de-DE",{minimumFractionDigits:2})+' €</span><span class="brutto">Brutto: '+brutto.toLocaleString("de-DE",{minimumFractionDigits:2})+' €</span></div>'
     +(e.notizen?'<div class="kv-section" style="margin-top:18px"><div class="kv-section-title">Anmerkungen</div><div style="font-size:12px;color:#7d838c">'+e.notizen+'</div></div>':'')
     +'</div>';
+}
+function editHistoryItem(idx){
+  var e=getHistory()[idx];if(!e)return;
+  if((damages.length||photos.length)&&!confirm('Der aktuell offene Auftrag wird dabei ersetzt. Weiter?'))return;
+  newAuftrag();
+  var v=e.vehicle||{};
+  document.getElementById('v-kennzeichen').value=v.kennzeichen||'';
+  document.getElementById('v-typ').value=v.typ||'';
+  document.getElementById('v-hersteller').value=v.hersteller||'';
+  document.getElementById('v-modell').value=v.modell||'';
+  document.getElementById('v-vin').value=v.vin||'';
+  document.getElementById('v-km').value=v.km||'';
+  document.getElementById('v-kunde').value=e.kunde||'';
+  document.getElementById('v-telefon').value=e.telefon||'';
+  document.getElementById('v-notizen').value=e.notizen||'';
+  damages=(e.positionen||[]).map(function(p){
+    var cat=CATEGORIES.find(function(c){return c.id===p.catId;})||CATEGORIES.find(function(c){return c.label===p.catLabel;})||CATEGORIES[0];
+    var sub=cat.subs.find(function(s){return s.id===p.subId;})||cat.subs.find(function(s){return s.label===p.subLabel;})||cat.subs[0];
+    return {id:nextId(),photoId:null,x:50,y:50,catId:cat.id,catLabel:p.catLabel||cat.label,color:p.color||cat.color,
+      subId:sub.id,subLabel:p.subLabel||sub.label,hours:p.hours||0,arbeit:p.arbeit||0,parts:p.parts||0,cost:p.cost||0,desc:p.desc||'',rate:getRate()};
+  });
+  currentKvNr=e.nr;
+  renderDamageList();updateSummary();updateTabDone();
+  switchTab('schaeden');
+  document.getElementById('emptyState').innerHTML='<div class="empty-state-icon">✏️</div>'+e.nr+' wird bearbeitet.<br>Tippe bei einer Position auf ✏️, um Stunden oder Preis zu ändern.<br><span style="font-size:11px">Fotos werden im Archiv nicht gespeichert – bei Bedarf neu hochladen.</span>';
 }
 function backToHistoryList(){
   document.getElementById('historyDetail').style.display='none';
@@ -904,7 +965,8 @@ function newAuftrag(){
   document.getElementById('v-telefon').value='';
   document.getElementById('v-notizen').value='';
   photos=[];selectedPhotoId=null;damages=[];pendingMarker=null;
-  kvGenerated=false;_idCounter=1;
+  kvGenerated=false;_idCounter=1;currentKvNr=null;editingId=null;entryDesc='';entryNoPhoto=false;
+  document.getElementById('emptyState').innerHTML='<div class="empty-state-icon">📸</div>Lade Fotos hoch und markiere Schäden direkt im Bild';
   document.getElementById('photoGrid').innerHTML='';
   document.getElementById('canvasArea').style.display='none';
   document.getElementById('damageEntryArea').style.display='none';
