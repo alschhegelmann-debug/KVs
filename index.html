@@ -198,9 +198,9 @@ input:focus,select:focus,textarea:focus{border-color:#111111!important;outline:n
     <div class="app-badge">Annahme-Tool</div>
   </div>
   <div class="settings-bar">
-    <span class="settings-label">Stundensatz:</span>
-    <input class="settings-input" id="stdSatz" type="number" value="90">
-    <span class="settings-unit">€ / Stunde</span>
+    <span class="settings-label">Preis pro AW:</span>
+    <input class="settings-input" id="stdSatz" type="number" step="0.01" value="7.5" oninput="try{localStorage.setItem('kv_aw_preis',this.value)}catch(e){}">
+    <span class="settings-unit">€ / AW</span>
   </div>
 
   <div class="tab-bar">
@@ -499,10 +499,17 @@ let photos=[],selectedPhotoId=null,damages=[],pendingMarker=null;
 let activeTab='annahme',kvGenerated=false;
 let selCat='',selSub='',entryHours=0,entryParts=0;
 let _idCounter=1;
+let entryArbeit=0;
 let editingId=null,entryDesc='',entryNoPhoto=false,currentKvNr=null;
 function nextId(){return _idCounter++;}
 
-function getRate(){return parseFloat(document.getElementById('stdSatz').value)||90;}
+const AW_PRO_STUNDE=12; // 1 AW = 5 Minuten
+function getRate(){return parseFloat(String(document.getElementById('stdSatz').value).replace(',','.'))||7.5;}
+function awOf(d){return d.aw!=null?d.aw:Math.round((d.hours||0)*AW_PRO_STUNDE*10)/10;}
+function r2(n){return Math.round((n||0)*100)/100;}
+function dz(n){return String(n||0).replace('.',',');}
+function num(v){return parseFloat(String(v).replace(',','.'))||0;}
+try{var _sp=localStorage.getItem('kv_aw_preis');if(_sp)document.addEventListener('DOMContentLoaded',function(){document.getElementById('stdSatz').value=_sp;});}catch(e){}
 
 // ── Tabs ──
 function switchTab(id){
@@ -573,7 +580,7 @@ function handleCanvasClick(e){
   if(!selectedPhotoId)return;
   const r=document.getElementById('canvasWrap').getBoundingClientRect();
   pendingMarker={x:((e.clientX-r.left)/r.width)*100,y:((e.clientY-r.top)/r.height)*100};
-  selCat='';selSub='';entryHours=0;entryParts=0;editingId=null;entryDesc='';entryNoPhoto=false;
+  selCat='';selSub='';entryHours=0;entryArbeit=0;entryParts=0;editingId=null;entryDesc='';entryNoPhoto=false;
   renderDamageEntry();renderCanvas();
 }
 
@@ -581,15 +588,14 @@ function handleCanvasClick(e){
 function renderDamageEntry(){
   const area=document.getElementById('damageEntryArea');area.style.display='block';
   const rate=getRate();
-  let arbeitCost=Math.round(entryHours*rate);
-  let totalCost=arbeitCost+entryParts;
+  let totalCost=r2(entryArbeit+entryParts);
 
   let html=`<div class="damage-entry">`;
-  if(editingId) html+=`<div class="edit-banner">✏️ Position bearbeiten – Stunden, Teile-Preis oder Text ändern und speichern</div>`;
+  if(editingId) html+=`<div class="edit-banner">✏️ Position bearbeiten – AW, Arbeit €, Teile € oder Text ändern und speichern</div>`;
   html+=`<div class="section-title">Kategorie</div><div class="chip-row">`;
   CATEGORIES.forEach(function(c){
     const a=selCat===c.id;
-    html+=`<div class="chip${a?' active':''}" onclick="selCat='${c.id}';selSub='';entryHours=0;entryParts=0;renderDamageEntry();renderCanvas();" ${a?`style="color:${c.color};border-color:${c.color}"`:''}>
+    html+=`<div class="chip${a?' active':''}" onclick="selCat='${c.id}';selSub='';entryHours=0;entryArbeit=0;entryParts=0;renderDamageEntry();renderCanvas();" ${a?`style="color:${c.color};border-color:${c.color}"`:''}>
       <span class="chip-color-dot" style="background:${c.color}"></span>${c.label}</div>`;
   });
   html+=`</div>`;
@@ -607,20 +613,24 @@ function renderDamageEntry(){
     html+=`<div class="price-split">
       <div class="price-split-title">Kalkulation</div>
       <div class="price-row">
-        <div class="price-label">Arbeit</div>
-        <input type="number" step="0.5" class="price-hours" id="entHours" value="${entryHours}" oninput="entryHours=parseFloat(String(this.value).replace(',','.'))||0;updateEntryTotal()">
-        <span class="price-x">Std ×</span>
-        <span class="price-currency">${rate} €/h</span>
-        <span class="price-calc" id="entArbeit">= ${arbeitCost} €</span>
+        <div class="price-label">AW</div>
+        <input type="text" inputmode="decimal" class="price-input" id="entHours" value="${dz(entryHours)}" oninput="entryHours=num(this.value);entryArbeit=r2(entryHours*getRate());document.getElementById('entArbeit').value=dz(entryArbeit);updateEntryTotal()">
+        <span class="price-x">× ${dz(rate)} €</span>
       </div>
       <div class="price-row">
+        <div class="price-label">Arbeit</div>
+        <input type="text" inputmode="decimal" class="price-input" id="entArbeit" value="${dz(entryArbeit)}" oninput="entryArbeit=num(this.value);updateEntryTotal()">
+        <span class="price-currency">€</span>
+      </div>
+      <div style="font-size:11px;color:var(--text-muted);margin:-4px 0 8px">Alle Beträge kannst du frei eintippen. Vorschlag kommt aus der Liste.</div>
+      <div class="price-row">
         <div class="price-label">Teile</div>
-        <input type="number" class="price-input" id="entParts" value="${entryParts}" oninput="entryParts=parseFloat(String(this.value).replace(',','.'))||0;updateEntryTotal()">
+        <input type="text" class="price-input" id="entParts" value="${dz(entryParts)}" inputmode="decimal" oninput="entryParts=num(this.value);updateEntryTotal()">
         <span class="price-currency">€</span>
       </div>
       <div class="price-total-row">
         <div class="price-total-label">Position gesamt</div>
-        <div class="price-total-val" id="entTotal">${totalCost} €</div>
+        <div class="price-total-val" id="entTotal">${totalCost.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})} €</div>
       </div>
     </div>`;
   }
@@ -638,16 +648,15 @@ function selectSub(subId){
   selSub=subId;
   var cat=CATEGORIES.find(function(c){return c.id===selCat;});
   var sub=cat.subs.find(function(s){return s.id===subId;});
-  entryHours=sub.hours;
+  entryHours=Math.round(sub.hours*AW_PRO_STUNDE*10)/10;
+  entryArbeit=r2(entryHours*getRate());
   entryParts=sub.parts;
   renderDamageEntry();
 }
 
 function updateEntryTotal(){
   const rate=getRate();
-  const arbeit=Math.round(entryHours*rate);
-  document.getElementById('entArbeit').textContent='= '+arbeit+' €';
-  document.getElementById('entTotal').textContent=(arbeit+entryParts)+' €';
+  document.getElementById('entTotal').textContent=r2(entryArbeit+entryParts).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
 }
 
 function saveDamage(){
@@ -655,12 +664,12 @@ function saveDamage(){
   var cat=CATEGORIES.find(function(c){return c.id===selCat;});
   var sub=cat.subs.find(function(s){return s.id===selSub;});
   const rate=getRate();
-  const arbeit=Math.round(entryHours*rate);
+  const arbeit=r2(entryArbeit);
   if(editingId){
     var d=damages.find(function(x){return x.id===editingId;});
     if(d){
       d.catId=selCat;d.catLabel=cat.label;d.color=cat.color;d.subId=selSub;d.subLabel=sub.label;
-      d.hours=entryHours;d.arbeit=arbeit;d.parts=entryParts;d.cost=arbeit+entryParts;
+      d.hours=entryHours;d.aw=entryHours;d.arbeit=arbeit;d.parts=entryParts;d.cost=r2(arbeit+entryParts);
       d.desc=document.getElementById('dmg-desc').value;d.rate=rate;
     }
     cancelDamage();renderCanvas();renderPhotos();renderDamageList();updateSummary();updateTabDone();
@@ -669,7 +678,7 @@ function saveDamage(){
   damages.push({
     id:nextId(),photoId:entryNoPhoto?null:selectedPhotoId,x:pendingMarker?pendingMarker.x:50,y:pendingMarker?pendingMarker.y:50,
     catId:selCat,catLabel:cat.label,color:cat.color,subId:selSub,subLabel:sub.label,
-    hours:entryHours,arbeit:arbeit,parts:entryParts,cost:arbeit+entryParts,
+    hours:entryHours,aw:entryHours,arbeit:arbeit,parts:entryParts,cost:r2(arbeit+entryParts),
     desc:document.getElementById('dmg-desc').value,rate:rate
   });
   cancelDamage();renderCanvas();renderPhotos();renderDamageList();updateSummary();updateTabDone();
@@ -679,14 +688,14 @@ function editDamage(id){
   id=typeof id==='string'?Number(id):id;
   var d=damages.find(function(x){return x.id===id;});if(!d)return;
   editingId=id;pendingMarker=null;entryNoPhoto=false;
-  selCat=d.catId;selSub=d.subId;entryHours=d.hours;entryParts=d.parts;entryDesc=d.desc||'';
+  selCat=d.catId;selSub=d.subId;entryHours=awOf(d);entryArbeit=d.arbeit;entryParts=d.parts;entryDesc=d.desc||'';
   if(d.photoId&&photos.some(function(p){return p.id===d.photoId;})){selectedPhotoId=d.photoId;renderPhotos();}
   renderDamageEntry();
   document.getElementById('damageEntryArea').scrollIntoView({behavior:'smooth',block:'start'});
 }
 function addPositionNoPhoto(){
   editingId=null;pendingMarker=null;entryNoPhoto=true;
-  selCat='';selSub='';entryHours=0;entryParts=0;entryDesc='';
+  selCat='';selSub='';entryHours=0;entryArbeit=0;entryParts=0;entryDesc='';
   renderDamageEntry();
   document.getElementById('damageEntryArea').scrollIntoView({behavior:'smooth',block:'start'});
 }
@@ -703,9 +712,9 @@ function renderDamageList(){
         <div class="damage-info-type">${d.catLabel}</div>
         <div class="damage-info-sub">${d.subLabel}</div>
         ${d.desc?`<div class="damage-info-desc">${d.desc}</div>`:''}
-        <div class="damage-info-detail">${d.hours}h Arbeit · ${d.parts} € Teile</div>
+        <div class="damage-info-detail">${awOf(d).toLocaleString('de-DE')} AW Arbeit · ${d.parts.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})} € Teile</div>
       </div>
-      <div class="damage-cost">${d.cost.toLocaleString('de-DE')} €<br><span class="damage-cost-sub">A: ${d.arbeit}€ / T: ${d.parts}€</span></div>
+      <div class="damage-cost">${d.cost.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})} €<br><span class="damage-cost-sub">A: ${dz(d.arbeit)}€ / T: ${dz(d.parts)}€</span></div>
       <button class="damage-edit" title="Bearbeiten" onclick="editDamage('${d.id}')">✏️</button>
       <button class="damage-remove" title="Löschen" onclick="removeDamage('${d.id}')">×</button>`;
     list.appendChild(div);
@@ -714,12 +723,12 @@ function renderDamageList(){
 
 function updateSummary(){
   const total=damages.reduce(function(s,d){return s+d.cost;},0);
-  const hours=damages.reduce(function(s,d){return s+d.hours;},0);
+  const hours=r2(damages.reduce(function(s,d){return s+awOf(d);},0));
   const strip=document.getElementById('summaryStrip');
   strip.style.display=damages.length?'flex':'none';
   document.getElementById('sumCount').textContent=damages.length;
-  document.getElementById('sumHours').textContent=hours+'h';
-  document.getElementById('sumCost').textContent=total.toLocaleString('de-DE')+' €';
+  document.getElementById('sumHours').textContent=hours.toLocaleString('de-DE')+' AW';
+  document.getElementById('sumCost').textContent=total.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
 }
 
 // ── KV ──
@@ -727,7 +736,7 @@ function updateKVTab(){
   const total=damages.reduce(function(s,d){return s+d.cost;},0),k=document.getElementById('v-kennzeichen').value;
   document.getElementById('kvDmgCount').textContent=damages.length;
   document.getElementById('kvKennz').textContent=k||'—';
-  document.getElementById('kvTotal').textContent=total.toLocaleString('de-DE')+' €';
+  document.getElementById('kvTotal').textContent=total.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
   document.getElementById('kvEmptyWarn').style.display=damages.length?'none':'block';
   document.getElementById('kvGenerateBtn').disabled=!damages.length||!k;
 }
@@ -737,10 +746,10 @@ function generateKV(){
   setTimeout(function(){document.getElementById('kvGenerating').style.display='none';kvGenerated=true;updateTabDone();renderKV();},1800);
 }
 function renderKV(){
-  const totalArbeit=damages.reduce(function(s,d){return s+d.arbeit;},0);
-  const totalParts=damages.reduce(function(s,d){return s+d.parts;},0);
-  const total=totalArbeit+totalParts;
-  const totalHours=damages.reduce(function(s,d){return s+d.hours;},0);
+  const totalArbeit=r2(damages.reduce(function(s,d){return s+d.arbeit;},0));
+  const totalParts=r2(damages.reduce(function(s,d){return s+d.parts;},0));
+  const total=r2(totalArbeit+totalParts);
+  const totalHours=r2(damages.reduce(function(s,d){return s+awOf(d);},0));
   const mwst=total*0.19,brutto=total*1.19;
   if(!currentKvNr) currentKvNr='KV-'+new Date().getFullYear()+'-'+(Math.floor(Math.random()*9000)+1000);
   const nr=currentKvNr;
@@ -759,10 +768,10 @@ function renderKV(){
       <td>${i+1}</td>
       <td style="font-weight:600">${d.catLabel}</td>
       <td>${d.subLabel}${d.desc?' — '+d.desc:''}</td>
-      <td class="r">${d.hours}h</td>
-      <td class="r">${d.arbeit.toLocaleString('de-DE')} €</td>
-      <td class="r">${d.parts.toLocaleString('de-DE')} €</td>
-      <td class="r" style="font-weight:700">${d.cost.toLocaleString('de-DE')} €</td>
+      <td class="r">${awOf(d).toLocaleString('de-DE')} AW</td>
+      <td class="r">${d.arbeit.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})} €</td>
+      <td class="r">${d.parts.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})} €</td>
+      <td class="r" style="font-weight:700">${d.cost.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})} €</td>
     </tr>`;
   });
 
@@ -781,15 +790,15 @@ function renderKV(){
         <div class="kv-info-row"><span class="kv-info-label">Name / Firma</span><span class="kv-info-value">${v.kunde||'—'}</span></div>
         <div class="kv-info-row"><span class="kv-info-label">Telefon</span><span class="kv-info-value">${v.telefon||'—'}</span></div>
       </div></div>
-      <div class="kv-section"><div class="kv-section-title">Positionen (Stundensatz: ${getRate()} €/h netto)</div>
-        <table class="kv-table"><thead><tr><th>#</th><th>Kategorie</th><th>Position</th><th style="text-align:right">Std</th><th style="text-align:right">Arbeit</th><th style="text-align:right">Teile</th><th style="text-align:right">Gesamt</th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="kv-section"><div class="kv-section-title">Positionen (Preis pro AW: ${getRate().toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})} € netto)</div>
+        <table class="kv-table"><thead><tr><th>#</th><th>Kategorie</th><th>Position</th><th style="text-align:right">AW</th><th style="text-align:right">Arbeit</th><th style="text-align:right">Teile</th><th style="text-align:right">Gesamt</th></tr></thead><tbody>${rows}</tbody></table>
       </div>
       <div class="kv-hours-summary">
-        <span>Arbeit gesamt: ${totalHours}h = ${totalArbeit.toLocaleString('de-DE')} € netto</span>
-        <span>Teile gesamt: ${totalParts.toLocaleString('de-DE')} € netto</span>
+        <span>Arbeit gesamt: ${totalHours.toLocaleString('de-DE')} AW = ${totalArbeit.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})} € netto</span>
+        <span>Teile gesamt: ${totalParts.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})} € netto</span>
       </div>
-      <div class="kv-total-row"><div class="kv-total-label">Gesamtsumme (netto)</div><div class="kv-total-amount">${total.toLocaleString('de-DE')} €</div></div>
-      <div class="kv-mwst"><span>zzgl. 19% MwSt: ${mwst.toLocaleString('de-DE',{minimumFractionDigits:2})} €</span><span class="brutto">Brutto: ${brutto.toLocaleString('de-DE',{minimumFractionDigits:2})} €</span></div>
+      <div class="kv-total-row"><div class="kv-total-label">Gesamtsumme (netto)</div><div class="kv-total-amount">${total.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})} €</div></div>
+      <div class="kv-mwst"><span>zzgl. 19% MwSt: ${mwst.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})} €</span><span class="brutto">Brutto: ${brutto.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})} €</span></div>
       ${v.notizen?`<div class="kv-section" style="margin-top:18px"><div class="kv-section-title">Anmerkungen</div><div style="font-size:12px;color:#7d838c">${v.notizen}</div></div>`:''}
       ${photos.length?`<div class="kv-section" style="margin-top:18px"><div class="kv-section-title">Fotodokumentation (${photos.length} Bilder)</div><div class="kv-photos">${photos.map(function(p){return '<img src="'+p.src+'" alt="Foto">';}).join('')}</div></div>`:''}
       <div class="kv-footer"><span>Unverbindliche Kostenschätzung · Preisänderungen vorbehalten</span><span>Fotos: ${photos.length} · Positionen: ${damages.length}</span></div>
@@ -851,8 +860,8 @@ function saveToHistory(nr, date, v, arbeit, teile, total, hours){
     nr:nr, date:date, savedAt:new Date().toISOString(),
     vehicle:{kennzeichen:v.kennzeichen,typ:v.typ,hersteller:v.hersteller,modell:v.modell,vin:v.vin,km:v.km},
     kunde:v.kunde, telefon:v.telefon, notizen:v.notizen,
-    arbeit:arbeit, teile:teile, total:total, hours:hours,
-    positionen:damages.map(function(d){return{catId:d.catId,subId:d.subId,color:d.color,catLabel:d.catLabel,subLabel:d.subLabel,desc:d.desc,hours:d.hours,arbeit:d.arbeit,parts:d.parts,cost:d.cost};})
+    arbeit:arbeit, teile:teile, total:total, hours:hours, aw:hours,
+    positionen:damages.map(function(d){return{catId:d.catId,subId:d.subId,color:d.color,catLabel:d.catLabel,subLabel:d.subLabel,desc:d.desc,hours:d.hours,aw:awOf(d),arbeit:d.arbeit,parts:d.parts,cost:d.cost};})
   };
   if(existing>=0){entry.createdDate=h[existing].createdDate||h[existing].date;h.splice(existing,1);}
   h.unshift(entry);
@@ -871,9 +880,9 @@ function loadHistory(){
     return '<div class="hist-item" onclick="viewHistoryItem('+i+')">'
       +'<div><div class="hist-nr">'+e.nr+'</div><div style="font-size:10px;color:var(--text-muted)">'+e.date+'</div></div>'
       +'<div class="hist-info"><div class="hist-info-main">'+e.vehicle.kennzeichen+' · '+(e.vehicle.hersteller||'')+' '+(e.vehicle.modell||'')+'</div>'
-      +'<div class="hist-info-sub">'+e.kunde+' · '+e.positionen.length+' Pos. · '+e.hours+'h</div></div>'
-      +'<div><div class="hist-cost">'+e.total.toLocaleString("de-DE")+' €</div>'
-      +'<div class="hist-cost-sub">A:'+e.arbeit+'€ T:'+e.teile+'€</div></div>'
+      +'<div class="hist-info-sub">'+e.kunde+' · '+e.positionen.length+' Pos. · '+(e.aw!=null?e.aw+' AW':e.hours+'h')+'</div></div>'
+      +'<div><div class="hist-cost">'+e.total.toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})+' €</div>'
+      +'<div class="hist-cost-sub">A:'+dz(e.arbeit)+'€ T:'+dz(e.teile)+'€</div></div>'
       +'<button class="hist-delete" onclick="event.stopPropagation();deleteHistoryItem('+i+')">×</button></div>';
   }).join('');
 }
@@ -885,7 +894,7 @@ function viewHistoryItem(idx){
   var brutto=e.total*1.19;
   var rows=e.positionen.map(function(d,i){
     return '<tr><td>'+(i+1)+'</td><td style="font-weight:600">'+d.catLabel+'</td><td>'+d.subLabel+(d.desc?' — '+d.desc:'')+'</td>'
-      +'<td class="r">'+d.hours+'h</td><td class="r">'+d.arbeit+'€</td><td class="r">'+d.parts+'€</td><td class="r" style="font-weight:700">'+d.cost+'€</td></tr>';
+      +'<td class="r">'+awOf(d).toLocaleString('de-DE')+' AW</td><td class="r">'+dz(d.arbeit)+' €</td><td class="r">'+dz(d.parts)+' €</td><td class="r" style="font-weight:700">'+dz(d.cost)+' €</td></tr>';
   }).join('');
   document.getElementById('historyList').style.display='none';
   document.getElementById('historyEmpty').style.display='none';
@@ -906,9 +915,9 @@ function viewHistoryItem(idx){
     +'<div class="kv-info-row"><span class="kv-info-label">Telefon</span><span class="kv-info-value">'+(e.telefon||'—')+'</span></div>'
     +'</div></div>'
     +'<div class="kv-section"><div class="kv-section-title">Positionen</div>'
-    +'<table class="kv-table"><thead><tr><th>#</th><th>Kategorie</th><th>Position</th><th style="text-align:right">Std</th><th style="text-align:right">Arbeit</th><th style="text-align:right">Teile</th><th style="text-align:right">Gesamt</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
-    +'<div class="kv-total-row"><div class="kv-total-label">Gesamtsumme (netto)</div><div class="kv-total-amount">'+e.total.toLocaleString("de-DE")+' €</div></div>'
-    +'<div class="kv-mwst"><span>zzgl. 19% MwSt: '+mwst.toLocaleString("de-DE",{minimumFractionDigits:2})+' €</span><span class="brutto">Brutto: '+brutto.toLocaleString("de-DE",{minimumFractionDigits:2})+' €</span></div>'
+    +'<table class="kv-table"><thead><tr><th>#</th><th>Kategorie</th><th>Position</th><th style="text-align:right">AW</th><th style="text-align:right">Arbeit</th><th style="text-align:right">Teile</th><th style="text-align:right">Gesamt</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+    +'<div class="kv-total-row"><div class="kv-total-label">Gesamtsumme (netto)</div><div class="kv-total-amount">'+e.total.toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})+' €</div></div>'
+    +'<div class="kv-mwst"><span>zzgl. 19% MwSt: '+mwst.toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})+' €</span><span class="brutto">Brutto: '+brutto.toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})+' €</span></div>'
     +(e.notizen?'<div class="kv-section" style="margin-top:18px"><div class="kv-section-title">Anmerkungen</div><div style="font-size:12px;color:#7d838c">'+e.notizen+'</div></div>':'')
     +'</div>';
 }
@@ -930,12 +939,12 @@ function editHistoryItem(idx){
     var cat=CATEGORIES.find(function(c){return c.id===p.catId;})||CATEGORIES.find(function(c){return c.label===p.catLabel;})||CATEGORIES[0];
     var sub=cat.subs.find(function(s){return s.id===p.subId;})||cat.subs.find(function(s){return s.label===p.subLabel;})||cat.subs[0];
     return {id:nextId(),photoId:null,x:50,y:50,catId:cat.id,catLabel:p.catLabel||cat.label,color:p.color||cat.color,
-      subId:sub.id,subLabel:p.subLabel||sub.label,hours:p.hours||0,arbeit:p.arbeit||0,parts:p.parts||0,cost:p.cost||0,desc:p.desc||'',rate:getRate()};
+      subId:sub.id,subLabel:p.subLabel||sub.label,hours:awOf(p),aw:awOf(p),arbeit:p.arbeit||0,parts:p.parts||0,cost:p.cost||0,desc:p.desc||'',rate:getRate()};
   });
   currentKvNr=e.nr;
   renderDamageList();updateSummary();updateTabDone();
   switchTab('schaeden');
-  document.getElementById('emptyState').innerHTML='<div class="empty-state-icon">✏️</div>'+e.nr+' wird bearbeitet.<br>Tippe bei einer Position auf ✏️, um Stunden oder Preis zu ändern.<br><span style="font-size:11px">Fotos werden im Archiv nicht gespeichert – bei Bedarf neu hochladen.</span>';
+  document.getElementById('emptyState').innerHTML='<div class="empty-state-icon">✏️</div>'+e.nr+' wird bearbeitet.<br>Tippe bei einer Position auf ✏️, um AW oder Beträge zu ändern.<br><span style="font-size:11px">Fotos werden im Archiv nicht gespeichert – bei Bedarf neu hochladen.</span>';
 }
 function backToHistoryList(){
   document.getElementById('historyDetail').style.display='none';
